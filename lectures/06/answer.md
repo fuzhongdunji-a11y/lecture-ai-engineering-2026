@@ -4,11 +4,15 @@
 
 <!-- [tool call] の行は、表示された行をそのまま貼り付けてください。終わらなかった STEP は、空欄のままでかまいません。 -->
 
-- STEP 1 のツールの名前：
-- STEP 2 の [tool call]：
-- STEP 3 の [tool call]：
-- STEP 4 の [tool call]：
+- STEP 1 のツールの名前：glossary_search_glossary（`app.agent --list-tools` は search_materials・make_quiz の2個、`app.mcp_agent --list-tools` は glossary_search_glossary の1個）
+- STEP 2 の [tool call]：glossary_search_glossary({'query': '3レベル'})
+- STEP 3 の [tool call]：fetch_fetch({'url': 'https://raw.githubusercontent.com/modelcontextprotocol/modelcontextprotocol/main/README.md', 'max_length': 3000})
+- STEP 4 の [tool call]：aws_aws___search_documentation({'search_phrase': 'Amazon S3 versioning overview', 'topics': ['general']})
 - 気づき・疑問：
+  - STEP 2 は `[usage]` のモデル応答が2回（1回目でツールを呼び、2回目で答える）で、第3回の直接呼び出しと同じ流れだった
+  - STEP 3 は、実行した環境（プロキシ経由）から modelcontextprotocol.io に接続できず、fetch が robots.txt を取得できないエラーになった（`Failed to fetch robots.txt ... due to a connection issue`）。そこで MCP の公式リポジトリの README（raw.githubusercontent.com）を同じ質問で要約させた。また、fetch サーバーは環境変数のプロキシ設定を使わないようで、`--proxy-url` を付けて起動する必要があった（この指定はその場だけで、`app/mcp_servers.json` には入れていない）
+  - fetch が失敗したとき、エラーはモデルに返されて1回再試行し、それでも失敗するとエージェント全体が `exceeded max retries count of 1` で止まった。外部のサーバーに頼ると、ネットワークの都合でも答えられなくなる
+  - STEP 4 で、aws を足すとツールが一気に5個増え（計7個）、ツール名は `aws_aws___search_documentation` のように「サーバー名_」＋元の名前（`aws___…`）になった。サーバー側の名前にすでに `aws___` が付いているので、接頭辞が二重になっている
 
 ## 宿題
 
