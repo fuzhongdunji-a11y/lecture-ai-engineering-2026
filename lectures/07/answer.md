@@ -4,34 +4,87 @@
 
 <!-- アカウント ID・メールアドレス・トークン・パスワード・画面の URL は書かないでください。`aws sts get-caller-identity` の `Arn` にはメールアドレスが含まれるので貼りません。plan は、problem.md の STEP 3 の手順 5 のコマンド（`terraform show -no-color day7.tfplan | sed ...`）の結果から貼ります。終わらなかった STEP は、空欄のままでかまいません。 -->
 
-- STEP 3 の plan の最後の行：
+- STEP 3 の plan の最後の行：Plan: 36 to add, 0 to change, 0 to destroy.
 - STEP 3 の plan のうち、`aws_lambda_function.chat` のブロック（`# aws_lambda_function.chat will be created` の行から、対応する `}` まで）：
 
 ```text
+  # aws_lambda_function.chat will be created
+  + resource "aws_lambda_function" "chat" {
+      + architectures                  = (known after apply)
+      + arn                            = (known after apply)
+      + code_sha256                    = (known after apply)
+      + filename                       = "./.build/chat_lambda.zip"
+      + function_name                  = "simplechat-chat"
+      + handler                        = "index.lambda_handler"
+      + id                             = (known after apply)
+      + invoke_arn                     = (known after apply)
+      + last_modified                  = (known after apply)
+      + memory_size                    = 128
+      + package_type                   = "Zip"
+      + publish                        = false
+      + qualified_arn                  = (known after apply)
+      + qualified_invoke_arn           = (known after apply)
+      + region                         = "us-east-1"
+      + reserved_concurrent_executions = -1
+      + response_streaming_invoke_arn  = (known after apply)
+      + role                           = (known after apply)
+      + runtime                        = "python3.14"
+      + signing_job_arn                = (known after apply)
+      + signing_profile_version_arn    = (known after apply)
+      + skip_destroy                   = false
+      + source_code_hash               = "97za2F2JQ5p2DkQFhVZZKgsRebHPG5rElraaqnXIPoM="
+      + source_code_size               = (known after apply)
+      + tags_all                       = {
+          + "Environment" = "Dev"
+          + "ManagedBy"   = "Terraform"
+          + "Project"     = "simplechat"
+        }
+      + timeout                        = 30
+      + version                        = (known after apply)
 
+      + environment {
+          + variables = {
+              + "MODEL_ID"                = "us.amazon.nova-lite-v1:0"
+              + "SHARED_BEDROCK_ROLE_ARN" = "arn:aws:iam::<ACCOUNT_ID>:role/simplechat-shared-bedrock"
+            }
+        }
+
+      + ephemeral_storage (known after apply)
+
+      + logging_config (known after apply)
+
+      + tracing_config (known after apply)
+    }
 ```
 
-- STEP 4 の apply の最後の行：
-- STEP 4 の `cloudfront_distribution_id`：
-- STEP 5 のログイン前の API の結果（`curl` の 1 行目）：
+- STEP 4 の apply の最後の行：Apply complete! Resources: 36 added, 0 changed, 0 destroyed.
+- STEP 4 の `cloudfront_distribution_id`：E2EQJXHO8F7LZJ
+- STEP 5 のログイン前の API の結果（`curl` の 1 行目）：HTTP/2 401
 - STEP 5 の Lambda のログ（STEP 5 の手順 7 のコマンドで表示された行）：
 
 ```text
-
+2026-12-07T04:54:26.627000+00:00 2026/12/07/[$LATEST]fcaae5c963e84034ba78060d4e27633e Using model: us.amazon.nova-lite-v1:0
+2026-12-07T04:54:28.461000+00:00 2026/12/07/[$LATEST]fcaae5c963e84034ba78060d4e27633e Switching to the shared Bedrock role (temporary, for lecture 7): arn:aws:iam::<ACCOUNT_ID>:role/simplechat-shared-bedrock
+2026-12-07T04:54:29.995000+00:00 2026/12/07/[$LATEST]fcaae5c963e84034ba78060d4e27633e Bedrock response: {"output": {"message": {"content": [{"text": "Hello! How can I assist you today? If you have any questions or need information on a particular topic, feel free to ask. Whether it's about science, technology, history, or something else, I'm here to help. If you're looking for advice or just want to chat, I'm all ears! What would you like to discuss?"}], "role": "assistant"}}, "stopReason": "end_turn", "usage": {"inputTokens": 1, "outputTokens": 76, "totalTokens": 77, "cacheReadInputTokenCount": 0, "cacheWriteInputTokenCount": 0}}
+2026-12-07T04:54:30.006000+00:00 2026/12/07/[$LATEST]fcaae5c963e84034ba78060d4e27633e REPORT RequestId: 0af267d6-a40c-4b67-9ff1-e3c1105ca95f     Duration: 5233.27 ms    Billed Duration: 5587 ms        Memory Size: 128 MB      Max Memory Used: 92 MB  Init Duration: 352.96 ms
 ```
 
-- 気づき・疑問：
+- 気づき・疑問：自分のアカウントではまだ Bedrock を使えず、ログに `Switching to the shared Bedrock role` が出て、運営の共有の Bedrock に切り替わって回答が返った。そのため 1 回目は約 5.2 秒（コールドスタート 0.35 秒を含む）かかった。ログイン前の API は API Gateway が 401 を返し、Lambda のログには出ないことも確かめた。
 
 ## 宿題
 
 <!-- 基礎・実装・発展1・発展2の順に進め、できたところまで書いて提出します。 -->
 
-- どこまで進んだか：発展1 / 発展2（コードと設定まで。AWS への apply が必要な記録は空欄）
+- どこまで進んだか：基礎 / 発展1 / 発展2（発展1・発展2 はコードと設定まで。AWS への apply が必要な記録は空欄）
 - やったこと：
   - 発展1：`simplechat/lambda/index.py` の LLM 呼び出しを Bedrock から Gemini API（`gemini-3.5-flash-lite`）に書き換え、`lambda.tf` に Secrets Manager のシークレットを読む権限と ARN の環境変数を追加した（コミット「第7回 発展1: …」）。Gemini API は実際に呼び出し、Lambda の `lambda_handler` も手元で（Secrets Manager だけ差し替えて）実行して確かめた。記録を書いたあと、手順どおり `git restore --source=<発展1 の前> …` で元に戻した（コミット「第7回 発展1 を元に戻す」）
   - 発展2：problem.md の 2-1 の手順 1 の 4 か所（`publish = true`、`lambda_alias.tf`、`variables.tf`・`outputs.tf`、`api_gateway.tf`）を変更した。AWS に触らずに振り分けの設定を確かめるため、provider をモックにした `terraform test`（`simplechat/terraform/tests/blue_green.tftest.hcl`）を書き、既定・カナリア 10%・切り替え・切り戻し・誤った設定の拒否の 6 ケースが通ることを確かめた
   - 講義用の AWS アカウント（SSO ログイン）にはこの環境から入れないため、plan・apply・ログ・カナリアの実測は行っていない。該当欄は空欄にし、実行するコマンドを残した
 - 基礎の記録（動作・公開範囲・構成・月額試算。実装・発展1・発展2 は下の欄に書きます）：
+  - 動作：2026-12-07 04:54 UTC に画面から「Hello」を送り、回答が返った。ログでは `Using model: us.amazon.nova-lite-v1:0`、自分のアカウントの Bedrock が使えず共有の Bedrock に切り替え（`Switching to the shared Bedrock role`）、`usage` は入力 1・出力 76 トークン、`stopReason` は `end_turn`、`REPORT` は Duration 5233 ms（Init Duration 353 ms のコールドスタートを含む）、メモリ 92/128 MB
+  - 公開範囲：画面の URL（CloudFront）は誰でも開けるが、使えるのは `allowed_emails` に書いた自分のアドレスだけ。画面からのサインアップはできない（`allow_admin_create_user_only = true`）。API はログインのトークンがないと API Gateway が 401 を返し、Lambda は呼ばれない（curl で確認）。画面ファイルの S3 は一般公開を禁止し、CloudFront（OAC）からだけ読める
+  - 構成：画面の配信＝`aws_cloudfront_distribution.website`（＋`aws_cloudfront_origin_access_control.website`）、画面ファイルの保存＝`aws_s3_bucket.website` と `aws_s3_object.*`、認証＝`aws_cognito_user_pool.chatbot`・`aws_cognito_user_pool_client.chatbot`・`aws_cognito_user.allowed[0]`、API の入口＝`aws_api_gateway_rest_api.chatbot`・`aws_api_gateway_authorizer.cognito`・`aws_api_gateway_method/integration.chat_post`・`aws_api_gateway_stage.prod`、アプリの処理＝`aws_lambda_function.chat`（`aws_iam_role.chat_lambda`）、回答の生成＝`aws_iam_role_policy.chat_lambda_bedrock` の権限と環境変数 `MODEL_ID`、ログ＝`aws_cloudwatch_log_group.chat_lambda`（plan の 36 件から対応づけた）
+  - 月額試算（推論だけ）：利用者 100 人 × 1 日 10 回 × 20 日 = 20,000 回。1 回あたり入力 1・出力 76 トークン（ログの `usage`）。Nova Lite の単価は入力 $0.00006／1K トークン、出力 $0.00024／1K トークン（Bedrock の料金ページ、us-east-1 のオンデマンド）。20,000 ×（1 × 0.00006 ＋ 76 × 0.00024）÷ 1,000 ≒ 0.37 ドル／月。実際は質問が長く、会話を続けると履歴も入力に入るので、入力トークンはこれより大きくなる。Lambda・API Gateway・CloudFront・S3・CloudWatch Logs の料金と無料利用枠は含めていない
 - AI ツールを使った箇所と、自分で確かめた範囲：コードの書き換え・テストの作成・answer.md の下書きに AI（Claude Code）を使った。Gemini API の応答と失敗の形（下の表）は、実際にリクエストを送って確かめた。`terraform fmt -check`・`terraform validate`・`terraform test`（モック）は Terraform 1.14.3 と、ロックファイルどおりの provider（aws 6.73.0、archive 2.8.1）で実行して通ることを確かめた
 - 気づき・疑問：
   - Gemini は、ドキュメントの表では役割が `user`・`model` だが、`assistant` のまま送っても 200 が返った（2026-12-07 時点）。受け付けられても仕様外なので、送るときだけ `model` に変えた
