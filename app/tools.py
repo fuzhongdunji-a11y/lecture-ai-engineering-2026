@@ -126,3 +126,31 @@ def search_graph(query: str) -> str:
         return json.dumps({"error": str(e)}, ensure_ascii=False)
     except APIError as e:
         return json.dumps({"error": api_error_message(e.code)}, ensure_ascii=False)
+
+
+def search_hybrid(query: str) -> str:
+    """資料を検索し、入口ページの全文と、追加候補ページの章名・先頭文を返す。
+
+    queryに調べたい内容を指定する。seedsは全文、candidatesは先頭文だけなので、
+    根拠に使う候補は read_pages でページIDを指定して全文を読むこと。
+    """
+    import sqlite3
+    from google.genai.errors import APIError
+    from app.retrieval import search_hybrid as search
+
+    try:
+        return json.dumps(search(query), ensure_ascii=False)
+    except (ValueError, OSError, sqlite3.Error) as e:
+        return json.dumps({"error": str(e)}, ensure_ascii=False)
+    except APIError as e:
+        return json.dumps({"error": api_error_message(e.code)}, ensure_ascii=False)
+
+
+def read_pages(page_ids: list[str]) -> str:
+    """ページID（例: "lec03-main-p040"）を最大5件指定し、本文と引用情報を返す。"""
+    from app.retrieval import read_pages as read
+
+    try:
+        return json.dumps(read(page_ids), ensure_ascii=False)
+    except (ValueError, OSError) as e:
+        return json.dumps({"error": str(e)}, ensure_ascii=False)
