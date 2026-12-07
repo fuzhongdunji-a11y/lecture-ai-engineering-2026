@@ -22,6 +22,10 @@ RAG_TOP_K = 5
 GRAPH_START_K = 3
 GRAPH_HOPS = 2
 GRAPH_MAX_RESULTS = 10
+# 第5回 宿題（発展）: Hybrid（ベクトル検索の入口＋Treeの章＋質問の用語で重み付けしたGraph）
+HYBRID_SEED_K = 3          # 本文を全文で返す入口ページ数
+HYBRID_MAX_CANDIDATES = 8  # 先頭文だけ返す追加候補の上限
+HYBRID_READ_LIMIT = 5      # read_pages で一度に読める上限
 EMBEDDING_MODEL = "gemini-embedding-001"
 EMBEDDING_DIMENSIONS = 768
 # 2,048トークンの上限に対し、タスク指定等の分を残す。超過時は切り捨てず停止する。
