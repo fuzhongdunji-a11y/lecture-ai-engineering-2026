@@ -6,8 +6,6 @@ import re  # 正規表現モジュールをインポート
 from datetime import datetime, timedelta, timezone
 from botocore.config import Config
 from botocore.exceptions import ClientError
-import urllib.request
-import urllib.error
 
 
 # Lambda コンテキストからリージョンを抽出する関数
@@ -24,72 +22,6 @@ bedrock_region = None
 
 # モデルID
 MODEL_ID = os.environ.get("MODEL_ID", "us.amazon.nova-lite-v1:0")
-
-# ------------------------------------------------------------
-# 発展1：LLM の接続先を Gemini API に変える
-# API キーは Secrets Manager に保存し、ARN を環境変数で受け取る（キーの値は state・Git に残さない）
-# ------------------------------------------------------------
-GEMINI_API_KEY_SECRET_ARN = os.environ.get("GEMINI_API_KEY_SECRET_ARN", "")
-GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-GEMINI_TIMEOUT_SECONDS = 25   # API Gateway の上限（29 秒）より短くする
-gemini_api_key = None         # 毎回 Secrets Manager を読まないよう、グローバル変数に入れておく
-
-
-def get_gemini_api_key():
-    global gemini_api_key
-    if gemini_api_key is None:
-        secrets = boto3.client("secretsmanager")
-        gemini_api_key = secrets.get_secret_value(SecretId=GEMINI_API_KEY_SECRET_ARN)["SecretString"].strip()
-    return gemini_api_key
-
-
-def invoke_gemini(messages):
-    # 画面とやりとりする履歴の役割は assistant のまま。Gemini に送るときだけ model に変える
-    contents = [
-        {"role": "model" if msg["role"] == "assistant" else "user", "parts": [{"text": msg["content"]}]}
-        for msg in messages
-    ]
-    request_payload = {
-        "contents": contents,
-        "generationConfig": {
-            "maxOutputTokens": 512,
-            "temperature": 0.7,
-            "topP": 0.9
-        }
-    }
-    print("Calling Gemini generateContent API with payload:", json.dumps(request_payload, ensure_ascii=False))
-
-    request = urllib.request.Request(
-        GEMINI_ENDPOINT.format(model=MODEL_ID),
-        data=json.dumps(request_payload).encode("utf-8"),
-        headers={"Content-Type": "application/json", "x-goog-api-key": get_gemini_api_key()},
-        method="POST"
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=GEMINI_TIMEOUT_SECONDS) as response:
-            response_body = json.loads(response.read())
-    except urllib.error.HTTPError as error:
-        # 400（形式・キー）、403（認証）、404（モデル名）、429（レート制限）などは本文に理由が入る。
-        # 本文に API キーは含まれないが、ヘッダーはログに書かない
-        detail = error.read().decode("utf-8", "replace")
-        raise Exception(f"Gemini API HTTP {error.code}: {detail[:500]}")
-
-    # 思考の署名（thoughtSignature）は長いだけなので、ログには書かない
-    log_body = json.loads(json.dumps(response_body))
-    for candidate in log_body.get("candidates", []):
-        for part in candidate.get("content", {}).get("parts", []):
-            part.pop("thoughtSignature", None)
-    print("Gemini response:", json.dumps(log_body, ensure_ascii=False))
-
-    candidates = response_body.get("candidates") or []
-    if not candidates:
-        # 安全フィルターで止められたときなどは candidates が空で、promptFeedback に理由が入る
-        raise Exception(f"No candidates from Gemini: {response_body.get('promptFeedback')}")
-    parts = candidates[0].get("content", {}).get("parts") or []
-    text = "".join(part.get("text", "") for part in parts if not part.get("thought"))
-    if not text:
-        raise Exception(f"Empty response from Gemini (finishReason={candidates[0].get('finishReason')})")
-    return text
 
 # ------------------------------------------------------------
 # 共有の Bedrock への切り替え
@@ -214,7 +146,14 @@ def parse_request(event):
 
 def lambda_handler(event, context):
     try:
-        # 発展1：Bedrock の代わりに Gemini API を呼ぶので、Bedrock のクライアントは作らない
+        # コンテキストから実行リージョンを取得し、クライアントを初期化
+        global bedrock_client, bedrock_region
+        if bedrock_client is None:
+            bedrock_region = extract_region_from_arn(context.invoked_function_arn)
+            # 再試行は 1 回まで（共有の Bedrock に切り替えるまでに、長く待たせないため）
+            bedrock_client = boto3.client('bedrock-runtime', region_name=bedrock_region,
+                                          config=Config(retries={"mode": "standard", "max_attempts": 2}))
+            print(f"Initialized Bedrock client in region: {bedrock_region}")
 
         # event には、ログインのトークン（Authorization ヘッダー）やメールアドレスが
         # 含まれるため、ログにはそのまま書かない
@@ -234,8 +173,52 @@ def lambda_handler(event, context):
             "content": message
         })
 
-        # Gemini API を呼び出す（Bedrock も共有の Bedrock も使わない）
-        assistant_response = invoke_gemini(messages)
+        # Nova Liteモデル用のリクエストペイロードを構築
+        # 会話履歴を含める
+        bedrock_messages = []
+        for msg in messages:
+            if msg["role"] == "user":
+                bedrock_messages.append({
+                    "role": "user",
+                    "content": [{"text": msg["content"]}]
+                })
+            elif msg["role"] == "assistant":
+                bedrock_messages.append({
+                    "role": "assistant",
+                    "content": [{"text": msg["content"]}]
+                })
+
+        # invoke_model用のリクエストペイロード
+        request_payload = {
+            "messages": bedrock_messages,
+            "inferenceConfig": {
+                "maxTokens": 512,
+                "stopSequences": [],
+                "temperature": 0.7,
+                "topP": 0.9
+            }
+        }
+
+        # ensure_ascii=False：日本語を \uXXXX ではなく、読める文字のままログに書く
+        print("Calling Bedrock invoke_model API with payload:", json.dumps(request_payload, ensure_ascii=False))
+
+        # invoke_model APIを呼び出し（自分のアカウントで使えないときは、共有の Bedrock を使う）
+        response = invoke_bedrock(
+            modelId=MODEL_ID,
+            body=json.dumps(request_payload),
+            contentType="application/json"
+        )
+
+        # レスポンスを解析
+        response_body = json.loads(response['body'].read())
+        print("Bedrock response:", json.dumps(response_body, default=str, ensure_ascii=False))
+
+        # 応答の検証
+        if not response_body.get('output') or not response_body['output'].get('message') or not response_body['output']['message'].get('content'):
+            raise Exception("No response content from the model")
+
+        # アシスタントの応答を取得
+        assistant_response = response_body['output']['message']['content'][0]['text']
 
         # アシスタントの応答を会話履歴に追加
         messages.append({

@@ -60,13 +60,6 @@ variable "shared_bedrock_role_arn" {
   default     = "arn:aws:iam::801829805030:role/simplechat-shared-bedrock"
 }
 
-# 発展1：Gemini API の API キーを保存した Secrets Manager のシークレット名
-variable "gemini_api_key_secret_name" {
-  description = "Gemini API の API キーを保存した Secrets Manager のシークレット名（値は AWS CLI で保存する）"
-  type        = string
-  default     = "simplechat/gemini-api-key"
-}
-
 variable "lambda_timeout_seconds" {
   description = "チャット用 Lambda のタイムアウト（秒）"
   type        = number
