@@ -141,11 +141,38 @@ STEP 3（`git restore app/agent.py` のあと）：
 - やったこと：
   1. `lectures/08/gate.yml` を `.github/workflows/gate.yml` として `lec08` ブランチに commit・push した（GitHub の画面ではなく git で push）。
   2. `lec08` から `lec08-gate-test` ブランチを作り、`app/agent.py` の `INSTRUCTIONS` から STEP 2 と同じ 1 行だけを消して push し、`lec08-gate-test` → `lec08` の PR（#14）を fork の中で作った。
-  3. PR の画面のチェック（品質ゲート / gate）の結果を確かめた。
+  3. PR の画面のチェック（品質ゲート / gate）の結果を確かめた。fork の Actions の secret に GEMINI_API_KEY を登録してから再実行し、最後に `git revert` で元に戻して ✓ に戻ることも確かめた。
 - 結果：
-  - PR #14（出典の指示を消した変更）のチェックは **✓（success）** になり、止まらなかった。実行は約 17 秒。
-  - Actions の注釈に `GEMINI_API_KEY が Actions の secret に登録されていないので、段階1は走らせていません` と出ていた。fork の Actions の secret に GEMINI_API_KEY を登録していないため、段階0（テスト）だけが走り、40 件とも通ったので ✓ になった。演習の STEP 2 と同じく、テストだけではこの変更を止められないことが CI でも確かめられた。
-  - ✗ になることの確認は、Actions の secret に GEMINI_API_KEY を登録してから PR #14 の **Re-run jobs** で行う（未完了）。そのあと `git revert --no-edit HEAD` → push で ✓ に戻ることを確かめ、PR はマージせずに閉じる。
+  - **1 回目（secret 未登録）**：PR #14 のチェックは ✓（success）で、止まらなかった。Actions の注釈に `GEMINI_API_KEY が Actions の secret に登録されていないので、段階1は走らせていません` と出ていた。段階0（テスト）だけが走り、40 件とも通ったため。テストだけではこの変更を止められないことが、CI でも確かめられた。
+  - **2 回目（fork の Actions の secret に GEMINI_API_KEY を登録して再実行）**：✗（failure、`Process completed with exit code 1.`）になり、PR の画面で止まった。段階0は通り（40 passed）、段階1で 3 件とも「出典」と「根拠の回」のルールで不合格になった。
+
+```text
+[条件] モデル gemini-3.5-flash-lite ／ 指示 f5b3ae3f5037 ／ 評価セット data/eval/lec08_regression.jsonl v1 ／ コミット 86ed52e
+[段階0] テストを実行します（LLM を呼びません）
+  40 passed, 1 warning in 2.16s
+  ベースラインから変わったもの: 指示、行動（ツール）（答えが変わりうるので、段階1で測る必要があります）
+[段階1] 退行ケース 3 件で回答を作り、ルールで判定します（LLM を呼びます）
+  lec01-5steps   出典 ✗  検索 ✓  検索エラーなし ✓  根拠の回 ✗  → 不合格（モデル応答 2 回・1.9 秒）
+  lec02-lora     出典 ✗  検索 ✓  検索エラーなし ✓  根拠の回 ✗  → 不合格（モデル応答 2 回・1.8 秒）
+  lec03-loop     出典 ✗  検索 ✓  検索エラーなし ✓  根拠の回 ✗  → 不合格（モデル応答 3 回・2.3 秒）
+[集計]
+  退行ケースの合格率: 0.00（ベースライン 1.00 ± 0.00）
+  出典付与率: 0.00（ベースライン 1.00 ± 0.00）
+[判定] 不合格：退行ケースのうち 3 件が不合格です。この変更はゲートで止まります
+```
+
+  - **3 回目（`git revert --no-edit HEAD` で元に戻して push）**：✓（success）に戻った。段階1は 3 件とも合格で、合格率・出典付与率とも 1.00。
+
+```text
+[条件] モデル gemini-3.5-flash-lite ／ 指示 b922c00126d0 ／ 評価セット data/eval/lec08_regression.jsonl v1 ／ コミット 3b90c7b
+[段階1] 退行ケース 3 件で回答を作り、ルールで判定します（LLM を呼びます）
+  lec01-5steps   出典 ✓  検索 ✓  検索エラーなし ✓  根拠の回 ✓  → 合格（モデル応答 2 回・2.1 秒）
+  lec02-lora     出典 ✓  検索 ✓  検索エラーなし ✓  根拠の回 ✓  → 合格（モデル応答 2 回・1.7 秒）
+  lec03-loop     出典 ✓  検索 ✓  検索エラーなし ✓  根拠の回 ✓  → 合格（モデル応答 2 回・1.9 秒）
+[判定] 合格：退行ケースはすべて合格しました
+```
+
+  - 確かめ終わったので、PR #14 はマージせずに閉じた。
 - 気づき・疑問：
   - API キーがないときに段階1を「飛ばして ✓」にする作りなので、secret の登録を忘れると、品質の落ちる変更も素通りする。本番で使うなら、キーがないときは警告ではなく ✗ にする（`exit 1`）ほうが安全だと思った。
   - `pull_request` で動く workflow は PR 側のブランチの `.github/workflows/gate.yml` を使う。変更する側が gate.yml や `data/eval/` を書き換えれば、ゲートを弱められる。これを防ぐには、(1) ブランチ保護（またはルールセット）で main への直接 push を禁止し、「品質ゲート / gate」を必須のステータスチェックにする、(2) `CODEOWNERS` に `/.github/workflows/`・`/data/eval/`・`/app/gate.py` の担当者を書き、ブランチ保護の「Require review from Code Owners」を有効にして、その人の承認なしにはマージできないようにする、が必要（GitHub の CODEOWNERS とブランチ保護のドキュメントで確認。このリポジトリでは設定まではしていない）。
