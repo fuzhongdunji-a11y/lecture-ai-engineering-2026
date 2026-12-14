@@ -5,7 +5,7 @@
 <!-- 終わらなかった STEP は、空欄のままでかまいません。 -->
 <!--
   実行環境のメモ：Claude Code のクラウド環境で実行した。この環境には GEMINI_API_KEY がないため、
-  段階0（テスト。LLM を呼ばない）までは実際に動かして表示を貼り、段階1（退行ケース。LLM を呼ぶ）は実行できていない。
+  段階0（テスト。LLM を呼ばない）までは実際に動かして表示を貼り、段階1（退行ケース。LLM を呼ぶ）は実行できていない（2026-12-14 に API キーを使って再実行したが、Gemini API が 402（前払いクレジット切れ）を返して段階1で止まった）。
   段階1を埋めるには、Codespaces で次のコマンドを実行して表示を貼る：
     uv run --with mlflow==3.18.0 python -m app.gate                          # STEP 1
     （app/agent.py の INSTRUCTIONS から「根拠ごとに「第N回・PDF p.N」を付ける。資料に記載された例…」の1行を消す）
@@ -73,7 +73,15 @@ STEP 3（`git restore app/agent.py` のあと）：
 ### 基礎
 
 - 取り組んだレベル：基礎
-- やったこと：（未実行）予備のモデル `gemini-3.1-flash-lite` でゲートを 3 回まわすコマンドは、GEMINI_API_KEY がない環境のため実行できていない。
+- やったこと：予備のモデル `gemini-3.1-flash-lite` でゲートを 3 回まわすコマンドを実行した（2026-12-14）。段階0までは進み、「ベースラインから変わったもの」に `モデル` が出ることは確かめた。段階1は、Gemini API が `402: Your prepayment credits are depleted`（前払いのクレジット切れ）を返して止まり、3 回分の測定はできていない。元のモデル（gemini-3.5-flash-lite）の STEP 1 も同じ 402 で止まったので、モデルの問題ではなく API キーのプロジェクトの請求設定の問題。
+
+```text
+[条件] モデル gemini-3.1-flash-lite ／ 指示 b922c00126d0 ／ 評価セット data/eval/lec08_regression.jsonl v1 ／ コミット 77f8ba7
+[段階0] テストを実行します（LLM を呼びません）
+  ベースラインから変わったもの: モデル、行動（ツール）（答えが変わりうるので、段階1で測る必要があります）
+[段階1] 退行ケース 3 件で回答を作り、ルールで判定します（LLM を呼びます）
+APIエラー（402）: ... Your prepayment credits are depleted. ...
+```
 <!-- Codespaces で次を実行し、[集計] の行と MLflow の値を貼る：
   AIE_MODEL=gemini-3.1-flash-lite uv run --with mlflow==3.18.0 python -m app.gate --repeat 3 --name 予備モデル
 -->
